@@ -143,6 +143,7 @@ export async function saveMentoring(form: FormData) {
   const offerFormat = field(form, "offerFormat", 32);
   const offering = form.get("offering") === "yes";
   const intro = field(form, "intro", 1000);
+  const availability = field(form, "availability", 300);
   const rawContact = field(form, "contact", 1000);
   const contact = rawContact ? webLink(rawContact) : null;
   const validFormat = (value: string) => mentoringFormats.some((option) => option === value);
@@ -151,7 +152,7 @@ export async function saveMentoring(form: FormData) {
   }
   const db = await store();
   await db.mentoringProfiles.updateOne({ memberId: member._id }, {
-    $set: { goals, format, offering, topics, offerFormat, intro, ...(contact ? { contact } : {}) },
+    $set: { goals, format, offering, topics, offerFormat, intro, availability, ...(contact ? { contact } : {}) },
     $setOnInsert: { _id: new ObjectId() },
     ...(!contact ? { $unset: { contact: "" } } : {}),
   }, { upsert: true });
@@ -172,7 +173,7 @@ export async function requestMentoring(form: FormData) {
     if (isDuplicate(error)) back("matching", "You already have an active request with this mentor.");
     throw error;
   }
-  await notify(db, mentorId, "New mentorship request", "An alumni member requested your guidance.", "/?view=matching");
+  await notify(db, mentorId, "New mentorship request", "An alumni member requested your guidance.", "/?view=matching", "mentorship-request");
   back("matching", "Mentorship request sent.");
 }
 

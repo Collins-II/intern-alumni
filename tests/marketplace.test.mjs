@@ -25,3 +25,14 @@ test("opportunity filters preserve valid values and reject unsupported ones", ()
   assert.equal(invalid.get("type"), "");
   assert.equal(invalid.get("workMode"), "");
 });
+
+test("additional opportunity filters validate categories and preserve literal locations", () => {
+  const filters = opportunityFilters("", "", "", "  Lusaka, Zambia  ", "paid", "entry");
+  assert.equal(filters.get("location"), "Lusaka, Zambia");
+  assert.equal(filters.get("compensation"), "paid");
+  assert.equal(filters.get("experience"), "entry");
+  const invalid = opportunityFilters("", "", "", "x".repeat(150), "anything", "unknown");
+  assert.equal(invalid.get("location").length, 100);
+  assert.equal(invalid.get("compensation"), "");
+  assert.equal(invalid.get("experience"), "");
+});

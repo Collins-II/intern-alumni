@@ -30,6 +30,7 @@ function Preferences({ profile }: { profile: MentoringProfile | null }) {
           <label>Format you offer<FormatSelect name="offerFormat" selected={profile?.offerFormat} /></label>
         </div>
         <label>Introduction<textarea name="intro" maxLength={1000} defaultValue={profile?.intro} placeholder="Explain what you can help with and what a session looks like." /></label>
+        <label>Availability <span>(optional, visible to alumni while offering mentorship)</span><input name="availability" maxLength={300} defaultValue={profile?.availability} placeholder="e.g. weekday evenings, East Africa Time" /></label>
         <label>Scheduling link <span>(optional, accepted mentees only)</span><input type="url" name="contact" maxLength={1000} defaultValue={profile?.contact} placeholder="https://…" /></label>
       </fieldset>
       <SubmitButton>Save matching preferences</SubmitButton>
@@ -89,12 +90,12 @@ export async function Matching({ member }: { member: Member }) {
       const active = requests.find((request) => request.requesterId.equals(member._id) && request.mentorId.equals(item.memberId) && ["pending", "accepted"].includes(request.status));
       return person && <article className="card feature-card" key={item.memberId.toHexString()}>
         <div className="feature-card-line"><span className="feature-kicker">Alumni mentor</span><Status value={item.offerFormat} tone="good" /></div>
-        <h3>{person.name}</h3><p className="feature-copy">{item.intro}</p><TagList items={item.topics} />
+        <h3>{person.name}</h3><p className="feature-copy">{item.intro}</p>{item.availability && <p className="feature-copy"><strong>Availability:</strong> {item.availability}</p>}<TagList items={item.topics} />
         <p className="match-reason">{reasons.length ? reasons.join(" · ") : "Available mentor; add interests to see a personalized match reason."}</p>
         <FeatureLink href={`/?view=member&id=${person._id.toHexString()}`}>View alumni profile</FeatureLink>
         {active ? <Status value={`Request ${active.status}`} /> : <details className="feature-disclosure"><summary>Request mentorship</summary><form action={requestMentoring} className="feature-form">
           <input type="hidden" name="mentorId" value={item.memberId.toHexString()} />
-          <label>What would you like help with?<textarea name="note" required maxLength={1000} /></label>
+          <label>What is your goal for a first session?<textarea name="note" required maxLength={1000} /></label>
           <SubmitButton pending="Sending…">Send mentorship request</SubmitButton>
         </form></details>}
       </article>;

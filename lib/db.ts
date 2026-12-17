@@ -19,19 +19,41 @@ export type Member = {
   location: string;
   bio: string;
   photo?: ImageAsset;
+  accountOperations?: string[];
+  accountDeletionPending?: boolean;
+  emailVerifiedAt?: Date;
+  dailyApplicationChecks?: boolean;
+  emailUpdates?: boolean;
+  emailDigestCursor?: Date;
+  jobAlerts?: boolean;
+  jobAlertCursor?: Date;
+  dailyJobLease?: { token: string; until: Date };
+  alumniVerification?: {
+    status: "pending" | "verified" | "declined" | "revoked";
+    name: string; institution: string; graduationYear: string; reference: string; requestedAt: Date;
+    reviewedAt?: Date; reviewedBy?: ObjectId; reviewNote?: string;
+  };
   sessionVersion?: string;
   suspendedByReport?: ObjectId;
   sandboxSubscription?: SandboxSubscription;
   createdAt: Date;
 };
-export type Post = { _id: ObjectId; authorId: ObjectId; content: string; image?: ImageAsset; imageAlt?: string; createdAt: Date; hiddenByReport?: ObjectId };
+export type Post = { _id: ObjectId; authorId: ObjectId; content: string; image?: ImageAsset; imageAlt?: string; createdAt: Date; hiddenByReport?: ObjectId; deletingAt?: Date };
 export type Comment = { _id: ObjectId; postId: ObjectId; authorId: ObjectId; content: string; createdAt: Date; hiddenByReport?: ObjectId };
-export type Connection = { _id: ObjectId; pair: string; from: ObjectId; to: ObjectId; status: "pending" | "accepted"; createdAt: Date };
+export type Connection = { _id: ObjectId; pair: string; from: ObjectId; to: ObjectId; status: "pending" | "accepted"; note?: string; createdAt: Date };
 export type CareerEntry = { _id: ObjectId; memberId: ObjectId; title: string; organization: string; start: string; end: string; description: string; visibility: "private" | "community"; createdAt: Date };
 export type AcademicDocument = { _id: ObjectId; memberId: ObjectId; name: string; data: Binary; createdAt: Date };
 export type ApplicationConsent = { _id: ObjectId; memberId: ObjectId; opportunityId: number; createdAt: Date; status: "pending" | "confirmed" | "not-confirmed"; applicationId?: number };
 type Session = { _id: ObjectId; tokenHash: string; memberId: ObjectId; expiresAt: Date; version?: string };
 type LoginAttempt = { _id: ObjectId; key: string; count: number; expiresAt: Date };
+type AccountToken = { _id: ObjectId; tokenHash: string; memberId: ObjectId; email: string; purpose: "verify" | "reset"; sessionVersion?: string; expiresAt: Date };
+type SavedOpportunity = { _id: ObjectId; memberId: ObjectId; opportunityId: number; createdAt: Date };
+export type CommunityGroup = { _id: ObjectId; name: string; description: string; active: boolean; createdAt: Date; createdBy?: ObjectId };
+export type CommunityEvent = { _id: ObjectId; title: string; description: string; location: string; startsAt: Date; active: boolean; createdAt: Date; createdBy?: ObjectId };
+type GroupMembership = { _id: ObjectId; groupId: ObjectId; memberId: ObjectId; createdAt: Date };
+type EventRsvp = { _id: ObjectId; eventId: ObjectId; memberId: ObjectId; createdAt: Date };
+type DailyJob = { _id: ObjectId; memberId: ObjectId; day: string; observedAt: Date; emailSent?: boolean };
+type OpportunitySnapshot = { _id: ObjectId; day: string; opportunityId: number; createdAt: Date; skills: string[]; snapshotAt: Date };
 
 type Store = {
   members: Collection<Member>;
@@ -43,6 +65,14 @@ type Store = {
   applicationConsents: Collection<ApplicationConsent>;
   sessions: Collection<Session>;
   attempts: Collection<LoginAttempt>;
+  accountTokens: Collection<AccountToken>;
+  savedOpportunities: Collection<SavedOpportunity>;
+  communityGroups: Collection<CommunityGroup>;
+  communityEvents: Collection<CommunityEvent>;
+  groupMemberships: Collection<GroupMembership>;
+  eventRsvps: Collection<EventRsvp>;
+  dailyJobs: Collection<DailyJob>;
+  opportunitySnapshots: Collection<OpportunitySnapshot>;
   evidence: Collection<Evidence>;
   projects: Collection<MicroProject>;
   projectParticipants: Collection<ProjectParticipation>;
@@ -74,6 +104,14 @@ export async function store(): Promise<Store> {
         applicationConsents: db.collection<ApplicationConsent>("alumni_application_consents"),
         sessions: db.collection<Session>("alumni_sessions"),
         attempts: db.collection<LoginAttempt>("alumni_login_attempts"),
+        accountTokens: db.collection<AccountToken>("alumni_account_tokens"),
+        savedOpportunities: db.collection<SavedOpportunity>("alumni_saved_opportunities"),
+        communityGroups: db.collection<CommunityGroup>("alumni_community_groups"),
+        communityEvents: db.collection<CommunityEvent>("alumni_community_events"),
+        groupMemberships: db.collection<GroupMembership>("alumni_group_memberships"),
+        eventRsvps: db.collection<EventRsvp>("alumni_event_rsvps"),
+        dailyJobs: db.collection<DailyJob>("alumni_daily_jobs"),
+        opportunitySnapshots: db.collection<OpportunitySnapshot>("alumni_opportunity_snapshots"),
         evidence: db.collection<Evidence>("alumni_passport_evidence"),
         projects: db.collection<MicroProject>("alumni_micro_projects"),
         projectParticipants: db.collection<ProjectParticipation>("alumni_project_participants"),
@@ -92,6 +130,21 @@ export async function store(): Promise<Store> {
         collections.sessions.createIndex({ memberId: 1 }),
         collections.attempts.createIndex({ key: 1 }, { unique: true }),
         collections.attempts.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+        collections.accountTokens.createIndex({ tokenHash: 1 }, { unique: true }),
+        collections.accountTokens.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+        collections.accountTokens.createIndex({ memberId: 1 }),
+        collections.savedOpportunities.createIndex({ memberId: 1, opportunityId: 1 }, { unique: true }),
+        collections.savedOpportunities.createIndex({ memberId: 1, createdAt: -1, _id: -1 }),
+        collections.communityGroups.createIndex({ active: 1, createdAt: -1 }),
+        collections.communityEvents.createIndex({ active: 1, startsAt: 1 }),
+        collections.groupMemberships.createIndex({ memberId: 1, groupId: 1 }, { unique: true }),
+        collections.groupMemberships.createIndex({ groupId: 1, createdAt: 1 }),
+        collections.eventRsvps.createIndex({ memberId: 1, eventId: 1 }, { unique: true }),
+        collections.dailyJobs.createIndex({ memberId: 1, day: 1 }, { unique: true }),
+        collections.dailyJobs.createIndex({ observedAt: 1 }, { expireAfterSeconds: 7776000 }),
+        collections.opportunitySnapshots.createIndex({ day: 1, opportunityId: 1 }, { unique: true }),
+        collections.opportunitySnapshots.createIndex({ day: 1, skills: 1, createdAt: 1 }),
+        collections.opportunitySnapshots.createIndex({ snapshotAt: 1 }, { expireAfterSeconds: 604800 }),
         collections.connections.createIndex({ pair: 1 }, { unique: true }),
         collections.posts.createIndex({ createdAt: -1 }),
         collections.comments.createIndex({ postId: 1, createdAt: 1 }),

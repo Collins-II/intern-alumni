@@ -25,6 +25,7 @@ export function Auth({ signup, message }: { signup: boolean; message?: string })
           <label>Password<input name="password" type="password" required minLength={signup ? 12 : undefined} maxLength={128} placeholder={signup ? "At least 12 characters" : "Enter your password"} autoComplete={signup ? "new-password" : "current-password"} /></label>
           <button className="button primary wide" type="submit">{signup ? "Create my account" : "Sign in"} <ArrowRight size={17} /></button>
         </form>
+        {!signup && <div className="auth-switch"><Link href="/forgot-password">Forgot your password?</Link></div>}
         <div className="auth-switch">{signup ? "Already part of the community?" : "New to InternAlumni?"} <Link href={signup ? "/?view=login" : "/?view=signup"}>{signup ? "Sign in" : "Create an account"}</Link></div>
       </section>
     </main>

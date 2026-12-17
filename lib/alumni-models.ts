@@ -21,7 +21,7 @@ export type ProjectParticipation = {
 
 export type MentoringProfile = {
   _id: ObjectId; memberId: ObjectId; goals: string[]; format: string; offering: boolean;
-  topics: string[]; offerFormat: string; intro: string; contact?: string;
+  topics: string[]; offerFormat: string; intro: string; availability?: string; contact?: string;
 };
 
 export type MentorRequest = {
@@ -41,6 +41,7 @@ export type TrackedApplication = {
 
 export type Notification = {
   _id: ObjectId; memberId: ObjectId; title: string; detail: string; href: string; createdAt: Date; readAt?: Date;
+  kind?: "mentorship-request" | "job-alert";
 };
 
 export type SafetyReport = {

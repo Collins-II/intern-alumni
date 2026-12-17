@@ -2,10 +2,11 @@ import { Suspense } from "react";
 import { currentMember } from "@/lib/auth";
 import { Auth } from "@/components/auth";
 import { Directory, Feed, NetworkPage } from "@/components/community";
+import { CommunitySpaces } from "@/components/community-spaces";
 import { Landing } from "@/components/landing";
 import { ConfidenceCenter, Inbox } from "@/components/confidence";
 import { Matching } from "@/components/matching";
-import { Opportunities, Subscription } from "@/components/opportunities";
+import { Opportunities, SavedOpportunities, Subscription } from "@/components/opportunities";
 import { Passport } from "@/components/passport";
 import { MemberProfile, Profile } from "@/components/profiles";
 import { Projects } from "@/components/projects";
@@ -30,7 +31,9 @@ async function Content({ searchParams }: { searchParams: Params }) {
     feed: <Feed member={member} />,
     directory: <Directory member={member} query={query} page={page} />,
     network: <NetworkPage member={member} />,
-    opportunities: <Opportunities member={member} page={page} query={query} type={value("type") || ""} workMode={value("workMode") || ""} />,
+    community: <CommunitySpaces member={member} groupId={value("id")} />,
+    opportunities: <Opportunities member={member} page={page} query={query} type={value("type") || ""} workMode={value("workMode") || ""} location={value("location") || ""} compensation={value("compensation") || ""} experience={value("experience") || ""} />,
+    saved: <SavedOpportunities member={member} page={page} />,
     subscription: <Subscription />,
     member: <MemberProfile viewer={member} memberId={value("id")} />,
     profile: <Profile member={member} />,

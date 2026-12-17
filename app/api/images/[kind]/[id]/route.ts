@@ -13,7 +13,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
   const targetId = new ObjectId(id);
   const reportId = objectId(new URL(request.url).searchParams.get("report"));
   const review = kind === "post" && reportId && isModerator(viewer._id) && await db.reports.findOne({ _id: reportId, kind: "post", target: targetId.toHexString() }, { projection: { _id: 1 } });
-  const post = kind === "post" ? await db.posts.findOne({ _id: targetId, ...(review ? {} : { hiddenByReport: { $exists: false } }) }, { projection: { image: 1, authorId: 1 } }) : null;
+  const post = kind === "post" ? await db.posts.findOne({ _id: targetId, deletingAt: { $exists: false }, ...(review ? {} : { hiddenByReport: { $exists: false } }) }, { projection: { image: 1, authorId: 1 } }) : null;
   const authorId = kind === "profile" ? targetId : post?.authorId;
   if (!authorId || (!review && !await canInteract(db, viewer._id, authorId))) return new Response("Image not found.", { status: 404 });
   const asset = kind === "profile" ? (await db.members.findOne({ _id: targetId }, { projection: { photo: 1 } }))?.photo : post?.image;

@@ -34,7 +34,7 @@ export function tags(value: string) {
   return [...new Set(value.split(/[,;\n]/).map(normalizeTag).filter(Boolean))].slice(0, 12);
 }
 
-function normalizeTag(value: string) {
+export function normalizeTag(value: string) {
   return value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 40);
 }
 

@@ -72,7 +72,7 @@ export async function MemberProfile({ viewer, memberId }: { viewer: Member; memb
   ]);
   if (!member) return <div className="card empty"><h3>Member not found</h3></div>;
   return <><PageTitle eyebrow="ALUMNI COMMUNITY" title={member.name} description={member.headline || "Alumni member"} /><div className="member-profile">
-    <section className="card profile-section member-summary"><Avatar name={member.name} photo={avatarUrl(member)} large /><div><h2>{member.name}</h2><p>{[member.headline, member.university, member.location].filter(Boolean).join(" · ") || "Alumni member"}</p><p className="career-description">{member.bio}</p></div></section>
+    <section className="card profile-section member-summary"><Avatar name={member.name} photo={avatarUrl(member)} large /><div><h2>{member.name}</h2><p>{[member.headline, member.university, member.location].filter(Boolean).join(" · ") || "Alumni member"}</p>{member.alumniVerification?.status === "verified" && member.alumniVerification.name === member.name && <p><span className="status-pill">Alumni verified: {member.alumniVerification.institution}, {member.alumniVerification.graduationYear}</span></p>}<p className="career-description">{member.bio}</p></div></section>
     <section className="card profile-section"><h2>Career journey</h2><CareerTimeline entries={entries} /></section>
     <section aria-label="Talent Passport"><div className="list-heading"><h2>Talent Passport</h2></div><EvidenceCards items={evidence} /></section>
     {!viewer._id.equals(id) && <section className="card feature-card"><h2>Profile safety</h2>

@@ -2,6 +2,9 @@ import Link from "next/link";
 import Image from "next/image";
 import { Flag, KeyRound, LockKeyhole, ShieldCheck } from "lucide-react";
 import { changePassword, deleteAccount, forwardOpportunityReport, restoreTarget, reviewReport, signOutEverywhere, updateBlock, withdrawSharing } from "@/app/safety-actions";
+import { requestEmailVerification } from "@/app/account-actions";
+import { requestAlumniVerification, reviewAlumniVerification } from "@/app/verification-actions";
+import { checkBridgeConnection } from "@/app/bridge-actions";
 import type { SafetyReport } from "@/lib/alumni-models";
 import { isModerator, objectId } from "@/lib/alumni-server";
 import { store, type Member } from "@/lib/db";
@@ -20,6 +23,19 @@ export async function AccountSafety({ member }: { member: Member }) {
   return <>
     <PageTitle eyebrow="ACCOUNT SAFETY" title="You’re in control." description="Protect your sign-in, manage blocked accounts, and follow up on reports you submitted." />
     <div className="feature-grid">
+      <section className="card feature-card"><ShieldCheck size={22} aria-hidden="true" /><h2>Email verification</h2><p>{member.emailVerifiedAt ? "Your email address is verified." : "Your email address is not verified. Request a link to confirm it; this does not verify alumni status."}</p>
+        {!member.emailVerifiedAt && <form action={requestEmailVerification}><SubmitButton className="button outline small" pending="Sending…">Send verification email</SubmitButton></form>}
+      </section>
+      <section className="card feature-card"><ShieldCheck size={22} aria-hidden="true" /><h2>Alumni verification</h2>
+        <p>{member.alumniVerification?.status === "verified" && member.alumniVerification.name === member.name ? `Verified for ${member.alumniVerification.institution}, ${member.alumniVerification.graduationYear}.` : member.alumniVerification?.status === "pending" ? "Your request is awaiting a moderator's independent review." : "Optional: request a manual review of your alumni status."}</p>
+        {member.alumniVerification?.status !== "pending" && member.alumniVerification?.status !== "verified" && <form action={requestAlumniVerification} className="feature-form">
+          <label>Institution<input name="institution" required maxLength={160} defaultValue={member.university} /></label>
+          <label>Graduation year<input name="graduationYear" required pattern="(199[0-9]|20[0-9]{2}|2100)" maxLength={4} defaultValue={member.graduationYear} /></label>
+          <label>Reference for review<textarea name="reference" required maxLength={500} placeholder="Describe how a moderator can independently check your alumni status." /></label>
+          <p className="muted">Only moderators can see the reference. Do not include passwords, identity numbers, or sensitive documents. A verified institution and year are visible on your profile.</p>
+          <SubmitButton className="button outline small">Request verification</SubmitButton>
+        </form>}
+      </section>
       <section className="card feature-card"><KeyRound size={22} aria-hidden="true" /><h2>Change password</h2><p>Use a unique password of 12–128 characters. Changing it signs out every device.</p>
         <form action={changePassword} className="feature-form">
           <label>Current password<input type="password" name="current" autoComplete="current-password" required maxLength={128} /></label>
@@ -35,7 +51,7 @@ export async function AccountSafety({ member }: { member: Member }) {
       <section className="card feature-card"><ShieldCheck size={22} aria-hidden="true" /><h2>Withdraw shared data</h2><p>Ask InternBridge to remove the shared profile fields and application data. Re-enabling sharing requires a profile update with newer consent.</p>
         <details className="feature-disclosure"><summary>Review data withdrawal</summary><form action={withdrawSharing} className="feature-form"><p className="muted">This removes eligible shared profile and application records from InternBridge. It does not delete your InternAlumni account.</p><SubmitButton className="button outline small" pending="Withdrawing…">Withdraw InternBridge sharing</SubmitButton></form></details>
       </section>
-      <section className="card feature-card"><LockKeyhole size={22} aria-hidden="true" /><h2>Delete account</h2><p>Permanently delete your InternAlumni account after confirming password and withdrawal with InternBridge.</p>
+      <section className="card feature-card"><LockKeyhole size={22} aria-hidden="true" /><h2>Delete account</h2><p>Permanently delete your InternAlumni account after confirming password and withdrawal with InternBridge. If image cleanup fails, your account remains so you can retry; some images may already have been removed.</p>
         <details className="feature-disclosure"><summary>Review permanent deletion</summary><form action={deleteAccount} className="feature-form">
           <label>Password<input type="password" name="password" autoComplete="current-password" required maxLength={128} /></label>
           <label>Type DELETE<input name="confirmation" required maxLength={6} pattern="DELETE" /></label>
@@ -64,7 +80,7 @@ async function ReportContext({ report }: { report: SafetyReport }) {
   if (!id) return null;
   const db = await store();
   if (report.kind === "post") {
-    const post = await db.posts.findOne({ _id: id }, { projection: { content: 1, image: 1, imageAlt: 1 } });
+    const post = await db.posts.findOne({ _id: id, deletingAt: { $exists: false } }, { projection: { content: 1, image: 1, imageAlt: 1 } });
     return post ? <details className="feature-disclosure"><summary>Inspect reported post</summary>
       {post.content && <p className="feature-copy moderation-context">{post.content}</p>}
       {post.image && <Image className="post-image moderation-context" src={`/api/images/post/${report.target}?report=${report._id.toHexString()}`} alt={post.imageAlt || "Image attached to the reported post"} width={720} height={500} unoptimized />}
@@ -72,7 +88,7 @@ async function ReportContext({ report }: { report: SafetyReport }) {
   }
   if (report.kind === "comment") {
     const comment = await db.comments.findOne({ _id: id }, { projection: { content: 1, postId: 1 } });
-    const post = comment && await db.posts.findOne({ _id: comment.postId }, { projection: { content: 1 } });
+    const post = comment && await db.posts.findOne({ _id: comment.postId, deletingAt: { $exists: false } }, { projection: { content: 1 } });
     return comment ? <details className="feature-disclosure"><summary>Inspect reported comment</summary>
       <p className="feature-copy moderation-context">{comment.content}</p>
       {post?.content && <p className="feature-copy moderation-context"><strong>Original post: </strong>{post.content}</p>}
@@ -107,9 +123,10 @@ function BridgeReportControl({ report }: { report: SafetyReport }) {
 export async function Moderation({ member, page }: { member: Member; page: number }) {
   if (!isModerator(member._id)) return <EmptyState icon={ShieldCheck} title="Moderators only"><FeatureLink href="/?view=safety">Go to account safety</FeatureLink></EmptyState>;
   const db = await store();
-  const [pending, resolvedCount] = await Promise.all([
+  const [pending, resolvedCount, verifications] = await Promise.all([
     db.reports.find({ state: { $in: ["open", "reviewing"] } }).sort({ createdAt: 1, _id: 1 }).toArray(),
     db.reports.countDocuments({ state: "resolved" }),
+    db.members.find({ "alumniVerification.status": { $in: ["pending", "verified"] }, suspendedByReport: { $exists: false } }).sort({ "alumniVerification.status": 1, "alumniVerification.requestedAt": 1 }).limit(50).toArray(),
   ]);
   const size = 20;
   const current = directoryPage(page, resolvedCount, size);
@@ -117,6 +134,23 @@ export async function Moderation({ member, page }: { member: Member; page: numbe
   return <>
     <PageTitle eyebrow="MODERATION DESK" title="Review safety reports." description="Review context, record a reason for each decision, and restrict unsafe listings or community activity within InternAlumni." />
     <div className="feature-hero"><div className="feature-icon"><ShieldCheck aria-hidden="true" /></div><div><h2>Local enforcement only</h2><p>Restricting an opportunity hides it and prevents new applications here. It doesn’t remove the listing on InternBridge. Member restrictions suspend sign-in without deleting account data.</p></div></div>
+    <section className="card feature-card"><h2>InternBridge connection</h2><p>Check the authenticated listing endpoint, including its database query. This does not test applications or email delivery.</p><form action={checkBridgeConnection}><SubmitButton className="button outline small" pending="Checking…">Check connection</SubmitButton></form></section>
+    <div className="list-heading"><h2>Alumni verification</h2><span>First 50 pending or verified</span></div>
+    {verifications.length ? <div className="feature-grid">{verifications.map((person) => {
+      const request = person.alumniVerification;
+      if (!request) return null;
+      return <article className="card feature-card" key={person._id.toHexString()}>
+        <div className="feature-card-line"><h3>{request.name}</h3><Status value={request.status} /></div>
+        <p>{request.institution} · {request.graduationYear}</p><p className="feature-copy">{request.reference}</p>
+        {person._id.equals(member._id) ? <p className="muted">Another moderator must review your request.</p> : <form action={reviewAlumniVerification} className="feature-form">
+          <input type="hidden" name="memberId" value={person._id.toHexString()} />
+          <label>Review note<textarea name="note" required maxLength={500} placeholder="Record the independent source checked or reason for the decision." /></label>
+          {request.status === "pending" ? <><label className="consent"><input type="checkbox" name="confirmed" value="yes" /><span>I independently checked this claim with a reliable source.</span></label>
+            <div className="feature-actions"><SubmitButton name="decision" value="verify">Verify alumni status</SubmitButton><SubmitButton name="decision" value="decline" className="button outline small">Decline</SubmitButton></div></>
+            : <SubmitButton name="decision" value="revoke" className="button outline small">Revoke verification</SubmitButton>}
+        </form>}
+      </article>;
+    })}</div> : <p className="muted">No pending or verified alumni requests.</p>}
     <div className="list-heading"><h2>Review queue</h2><span>{pending.length} pending</span></div>
     {pending.length ? <div className="feature-grid">{pending.map((report) => <article className="card feature-card" key={report._id.toHexString()}>
       <div className="feature-card-line"><span className="feature-kicker">{report.kind} report</span><Status value={report.state} tone="warm" /></div>

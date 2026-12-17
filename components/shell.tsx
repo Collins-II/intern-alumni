@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Bell, BriefcaseBusiness, ClipboardCheck, Compass, Fingerprint, Handshake, Layers, LogOut, Network, Shield, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Bell, Bookmark, BriefcaseBusiness, CalendarDays, ClipboardCheck, Compass, Fingerprint, Handshake, Layers, LogOut, Network, Shield, ShieldCheck, UserRound, Users } from "lucide-react";
 import { logout } from "@/app/actions";
 import { isModerator } from "@/lib/alumni-server";
 import { store, type Member } from "@/lib/db";
@@ -11,7 +11,9 @@ export const navigation = [
   { view: "feed", label: "Community feed", icon: Compass, group: "Community", mobile: "Feed" },
   { view: "directory", label: "Alumni directory", icon: Users, group: "Community", mobile: "People" },
   { view: "network", label: "My network", icon: Network, group: "Community" },
+  { view: "community", label: "Groups & events", icon: CalendarDays, group: "Community" },
   { view: "opportunities", label: "Opportunities", icon: BriefcaseBusiness, group: "Career", mobile: "Jobs" },
+  { view: "saved", label: "Saved opportunities", icon: Bookmark, group: "Career" },
   { view: "projects", label: "Micro-projects", icon: Layers, group: "Career", mobile: "Projects" },
   { view: "matching", label: "Mentorship & matching", icon: Handshake, group: "Career" },
   { view: "confidence", label: "Application confidence", icon: ClipboardCheck, group: "Career" },

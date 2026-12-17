@@ -11,6 +11,7 @@ import { bridge, BridgeError } from "@/lib/bridge";
 import { store, type CareerEntry } from "@/lib/db";
 import { imageType, isPdf, MAX_UPLOAD_SIZE, validMonth } from "@/lib/file-validation";
 import { deleteImage, uploadImage } from "@/lib/media";
+import { AccountOperationBlocked, withAccountOperation } from "@/lib/account-operations";
 
 function text(form: FormData, key: string, max: number) {
   const value = form.get(key);
@@ -117,26 +118,36 @@ export async function updateProfile(form: FormData) {
     name, graduationYear, headline: text(form, "headline", 120), university: text(form, "university", 160),
     location: text(form, "location", 120), bio: text(form, "bio", 1000),
   };
-  const consentUpdatedAt = new Date().toISOString();
   try {
-    await bridge(`/api/v1/students/${encodeURIComponent(bridgeStudentId(member._id))}`, {
-      method: "PUT",
-      body: JSON.stringify({
-        consent: true, consentUpdatedAt,
-        name, email: member.email,
-        university: profile.university || null,
-        graduationYear: profile.graduationYear ? Number(profile.graduationYear) : null,
-        bio: profile.bio || null,
-      }),
+    await withAccountOperation(member._id, async () => {
+      try {
+        await bridge(`/api/v1/students/${encodeURIComponent(bridgeStudentId(member._id))}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            consent: true, consentUpdatedAt: new Date().toISOString(),
+            name, email: member.email,
+            university: profile.university || null,
+            graduationYear: profile.graduationYear ? Number(profile.graduationYear) : null,
+            bio: profile.bio || null,
+          }),
+        });
+      } catch (error) {
+        if (error instanceof BridgeError) message("profile", `${error.message} Profile changes were not saved because InternBridge did not confirm sharing.`);
+        throw error;
+      }
+      const db = await store();
+      await db.members.updateOne({ _id: member._id }, { $set: {
+        name, graduationYear, headline: profile.headline, university: profile.university,
+        location: profile.location, bio: profile.bio,
+      } });
+      await db.members.updateOne({ _id: member._id, "alumniVerification.status": { $in: ["pending", "verified"] }, "alumniVerification.name": { $ne: name } }, {
+        $set: { "alumniVerification.status": "revoked", "alumniVerification.reviewedAt": new Date(), "alumniVerification.reviewNote": "Profile name changed; a new review is required." },
+      });
     });
   } catch (error) {
-    if (error instanceof BridgeError) message("profile", `${error.message} Profile changes were not saved because InternBridge did not confirm sharing.`);
+    if (error instanceof AccountOperationBlocked) message("profile", "Account deletion is in progress. Try again later.");
     throw error;
   }
-  await (await store()).members.updateOne({ _id: member._id }, { $set: {
-    name, graduationYear, headline: profile.headline, university: profile.university,
-    location: profile.location, bio: profile.bio,
-  } });
   revalidatePath("/");
   message("profile", "Profile updated and shared with InternBridge with your consent.");
 }
@@ -149,11 +160,18 @@ export async function createPost(form: FormData) {
   const imageAlt = text(form, "imageAlt", 200);
   if (!content && !hasImage) message("feed", "Write something or add an image before posting.");
   if (hasImage && !imageAlt) message("feed", "Add a description of your image for accessibility.");
-  const image = await picture(form, "image", "feed");
   try {
-    await (await store()).posts.insertOne({ _id: new ObjectId(), authorId: member._id, content, ...(image ? { image, imageAlt } : {}), createdAt: new Date() });
+    await withAccountOperation(member._id, async () => {
+      const image = await picture(form, "image", "feed");
+      try {
+        await (await store()).posts.insertOne({ _id: new ObjectId(), authorId: member._id, content, ...(image ? { image, imageAlt } : {}), createdAt: new Date() });
+      } catch (error) {
+        if (image) await removeImage(image.publicId);
+        throw error;
+      }
+    });
   } catch (error) {
-    if (image) await removeImage(image.publicId);
+    if (error instanceof AccountOperationBlocked) message("feed", "Account deletion is in progress. Try again later.");
     throw error;
   }
   revalidatePath("/");
@@ -162,17 +180,24 @@ export async function createPost(form: FormData) {
 
 export async function uploadPhoto(form: FormData) {
   const member = await requireMember();
-  const image = await picture(form, "photo", "profile", true);
-  if (!image) throw new Error("Image upload did not return an image.");
-  let previous;
   try {
-    previous = await (await store()).members.findOneAndUpdate({ _id: member._id }, { $set: { photo: image } }, { returnDocument: "before" });
-    if (!previous) throw new Error("Member no longer exists.");
+    await withAccountOperation(member._id, async () => {
+      const image = await picture(form, "photo", "profile", true);
+      if (!image) throw new Error("Image upload did not return an image.");
+      let previous;
+      try {
+        previous = await (await store()).members.findOneAndUpdate({ _id: member._id }, { $set: { photo: image } }, { returnDocument: "before" });
+        if (!previous) throw new Error("Member no longer exists.");
+      } catch (error) {
+        await removeImage(image.publicId);
+        throw error;
+      }
+      if (previous.photo) await removeImage(previous.photo.publicId);
+    });
   } catch (error) {
-    await removeImage(image.publicId);
+    if (error instanceof AccountOperationBlocked) message("profile", "Account deletion is in progress. Try again later.");
     throw error;
   }
-  if (previous.photo) await removeImage(previous.photo.publicId);
   revalidatePath("/");
   message("profile", "Profile photo updated.");
 }
@@ -251,22 +276,65 @@ export async function comment(form: FormData) {
   const content = text(form, "content", 1000);
   if (!postId || !content) message("feed", "Enter a comment.");
   const db = await store();
-  const post = await db.posts.findOne({ _id: postId, hiddenByReport: { $exists: false } });
+  const post = await db.posts.findOne({ _id: postId, hiddenByReport: { $exists: false }, deletingAt: { $exists: false } });
   if (!post || !await canInteract(db, member._id, post.authorId)) message("feed", "This post is no longer available.");
-  await db.comments.insertOne({ _id: new ObjectId(), postId, authorId: member._id, content, createdAt: new Date() });
+  const commentId = new ObjectId();
+  await db.comments.insertOne({ _id: commentId, postId, authorId: member._id, content, createdAt: new Date() });
+  if (!await db.posts.findOne({ _id: postId, deletingAt: { $exists: false } }, { projection: { _id: 1 } })) {
+    await db.comments.deleteOne({ _id: commentId, authorId: member._id });
+    message("feed", "This post is no longer available.");
+  }
   revalidatePath("/");
   redirect("/?view=feed");
+}
+
+export async function editPost(form: FormData) {
+  const member = await requireMember();
+  const postId = id(text(form, "postId", 24));
+  if (!postId) message("feed", "Invalid post.");
+  const db = await store();
+  const filter = { _id: postId, authorId: member._id, hiddenByReport: { $exists: false }, deletingAt: { $exists: false } };
+  const post = await db.posts.findOne(filter, { projection: { image: 1 } });
+  if (!post) message("feed", "Post not available.");
+  const content = text(form, "content", 3000);
+  if (!content && !post.image) message("feed", "Write something before saving your post.");
+  const result = await db.posts.updateOne(filter, { $set: { content } });
+  if (!result.matchedCount) message("feed", "Post not available.");
+  revalidatePath("/");
+  message("feed", "Post updated.");
+}
+
+export async function deletePost(form: FormData) {
+  const member = await requireMember();
+  const postId = id(text(form, "postId", 24));
+  if (!postId) message("feed", "Invalid post.");
+  const db = await store();
+  const post = await db.posts.findOneAndUpdate({ _id: postId, authorId: member._id }, { $set: { deletingAt: new Date() } }, { returnDocument: "after" });
+  if (!post) message("feed", "Post no longer available.");
+  if (post.image) {
+    try {
+      await removeImage(post.image.publicId);
+    } catch {
+      revalidatePath("/");
+      message("feed", "The post is hidden, but its image could not be removed. Retry deletion below.");
+    }
+  }
+  await db.comments.deleteMany({ postId });
+  await db.posts.deleteOne({ _id: postId, authorId: member._id, deletingAt: { $exists: true } });
+  revalidatePath("/");
+  message("feed", "Post deleted.");
 }
 
 export async function connect(form: FormData) {
   const member = await requireMember();
   const otherId = id(text(form, "memberId", 24));
+  const note = text(form, "note", 500);
   if (!otherId || otherId.equals(member._id)) message("directory", "Invalid member.");
   const db = await store();
   if (!await canInteract(db, member._id, otherId)) message("directory", "Member not available.");
   const pair = [member._id.toHexString(), otherId.toHexString()].sort().join(":");
   try {
-    await db.connections.insertOne({ _id: new ObjectId(), pair, from: member._id, to: otherId, status: "pending", createdAt: new Date() });
+    await db.connections.insertOne({ _id: new ObjectId(), pair, from: member._id, to: otherId, status: "pending", ...(note ? { note } : {}), createdAt: new Date() });
   } catch (error) {
     if (duplicate(error)) message("directory", "A connection already exists or is pending.");
     throw error;
@@ -299,33 +367,40 @@ export async function apply(form: FormData) {
   const opportunityId = parseOpportunityId(text(form, "opportunityId", 20));
   if (!opportunityId) message("opportunities", "Invalid opportunity.");
   if (form.get("consent") !== "yes") message("opportunities", "Please consent to sharing your profile before applying.");
-  const studentId = bridgeStudentId(member._id);
-  const db = await store();
-  if (await db.opportunityRestrictions.findOne({ _id: opportunityId })) message("opportunities", "This listing is unavailable in InternAlumni.");
-  const consentId = new ObjectId();
-  await db.applicationConsents.insertOne({ _id: consentId, memberId: member._id, opportunityId, createdAt: new Date(), status: "pending" });
-  let failure: string | undefined;
   try {
-    const result = await bridge<{ data: { id: number } }>("/api/v1/applications", {
-      method: "POST",
-      body: JSON.stringify({
-        opportunityId, studentId, coverNote: text(form, "coverNote", 2000),
-        consent: true,
-        student: { name: member.name, email: member.email, university: member.university || null,
-          graduationYear: member.graduationYear ? Number(member.graduationYear) : null, bio: member.bio || null },
-      }),
+    await withAccountOperation(member._id, async () => {
+      const studentId = bridgeStudentId(member._id);
+      const db = await store();
+      if (await db.opportunityRestrictions.findOne({ _id: opportunityId })) message("opportunities", "This listing is unavailable in InternAlumni.");
+      const consentId = new ObjectId();
+      await db.applicationConsents.insertOne({ _id: consentId, memberId: member._id, opportunityId, createdAt: new Date(), status: "pending" });
+      let failure: string | undefined;
+      try {
+        const result = await bridge<{ data: { id: number } }>("/api/v1/applications", {
+          method: "POST",
+          body: JSON.stringify({
+            opportunityId, studentId, coverNote: text(form, "coverNote", 2000),
+            consent: true,
+            student: { name: member.name, email: member.email, university: member.university || null,
+              graduationYear: member.graduationYear ? Number(member.graduationYear) : null, bio: member.bio || null },
+          }),
+        });
+        if (!Number.isSafeInteger(result.data?.id) || result.data.id < 1) throw new Error("InternBridge returned an invalid application receipt.");
+        const recorded = await db.applicationConsents.updateOne({ _id: consentId, memberId: member._id }, { $set: { status: "confirmed", applicationId: result.data.id } });
+        if (!recorded.matchedCount) throw new Error("Application was submitted but its consent record could not be updated. Check application status.");
+      } catch (error) {
+        if (!(error instanceof BridgeError)) throw error;
+        const recorded = await db.applicationConsents.updateOne({ _id: consentId, memberId: member._id }, { $set: { status: "not-confirmed" } });
+        if (!recorded.matchedCount) throw new Error("Application consent record could not be updated. Check application status.");
+        failure = error.message;
+      }
+      if (failure) message("opportunities", `${failure} Check your application status before retrying.`);
+      await notify(db, member._id, "Application receipt recorded", `InternBridge confirmed delivery for opportunity #${opportunityId}.`, "/?view=confidence");
     });
-    if (!Number.isSafeInteger(result.data?.id) || result.data.id < 1) throw new Error("InternBridge returned an invalid application receipt.");
-    const recorded = await db.applicationConsents.updateOne({ _id: consentId, memberId: member._id }, { $set: { status: "confirmed", applicationId: result.data.id } });
-    if (!recorded.matchedCount) throw new Error("Application was submitted but its consent record could not be updated. Check application status.");
   } catch (error) {
-    if (!(error instanceof BridgeError)) throw error;
-    const recorded = await db.applicationConsents.updateOne({ _id: consentId, memberId: member._id }, { $set: { status: "not-confirmed" } });
-    if (!recorded.matchedCount) throw new Error("Application consent record could not be updated. Check application status.");
-    failure = error.message;
+    if (error instanceof AccountOperationBlocked) message("opportunities", "Account deletion is in progress. Try again later.");
+    throw error;
   }
-  if (failure) message("opportunities", `${failure} Check your application status before retrying.`);
-  await notify(db, member._id, "Application receipt recorded", `InternBridge confirmed delivery for opportunity #${opportunityId}.`, "/?view=confidence");
   revalidatePath("/");
   message("confidence", "Application sent to InternBridge. Check for updates to see its current status.");
 }

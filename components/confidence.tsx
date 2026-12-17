@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Bell, ClipboardCheck, History, ShieldCheck } from "lucide-react";
-import { markInboxRead, refreshApplications } from "@/app/confidence-actions";
+import { markInboxRead, refreshApplications, saveNotificationPreferences } from "@/app/confidence-actions";
 import { labelStatus } from "@/lib/alumni-policy";
 import { store, type Member } from "@/lib/db";
 import { DateStamp, EmptyState, FeatureLink, ReportForm, Status } from "./alumni-ui";
@@ -15,7 +15,7 @@ export async function ConfidenceCenter({ member }: { member: Member }) {
   ]);
   return <>
     <PageTitle eyebrow="APPLICATION CONFIDENCE CENTER" title="Know where you stand." description="Check what was shared, track the statuses InternBridge returned, and flag an opportunity that doesn’t look right." />
-    <section className="feature-hero"><div className="feature-icon"><ClipboardCheck aria-hidden="true" /></div><div><h2>Check your applications</h2><p>InternBridge owns hiring statuses. A check saves the statuses seen at that moment and adds later changes to your in-app inbox. There are no background checks or email alerts.</p></div><form action={refreshApplications}><SubmitButton pending="Checking InternBridge…">Check for updates</SubmitButton></form></section>
+    <section className="feature-hero"><div className="feature-icon"><ClipboardCheck aria-hidden="true" /></div><div><h2>Check your applications</h2><p>InternBridge owns hiring statuses. Checks save the statuses seen at that moment and add later changes to your in-app inbox. Daily checks are optional in notification settings.</p></div><form action={refreshApplications}><SubmitButton pending="Checking InternBridge…">Check for updates</SubmitButton></form></section>
     <div className="feature-grid">
       <section className="card feature-card"><ShieldCheck size={22} aria-hidden="true" /><h2>Before you apply</h2><p>Confirm the role, employer, work mode, and compensation terms. Don’t pay to apply or send identity or banking documents in a cover note. If a listing appears unsafe, report it privately.</p><FeatureLink href="/?view=opportunities">Browse opportunities</FeatureLink></section>
       <section className="card feature-card"><Bell size={22} aria-hidden="true" /><h2>Understand sharing</h2><p>When you consent, InternBridge gets your name, email, university, graduation year and bio. The hiring company gets your cover note. Passport evidence and private PDFs are not shared.</p><FeatureLink href="/?view=notifications">Open your inbox</FeatureLink></section>
@@ -57,6 +57,13 @@ export async function Inbox({ member }: { member: Member }) {
   ].sort((a, b) => Number(Boolean(a.readAt)) - Number(Boolean(b.readAt)) || b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 75);
   return <>
     <PageTitle eyebrow="IN-APP NOTIFICATIONS" title="Stay in the loop." description="Find updates about your projects, mentorship, opportunity applications, and safety reports." />
+    <details className="card feature-card feature-disclosure"><summary>Daily notification preferences</summary><form action={saveNotificationPreferences} className="feature-form">
+      <label className="feature-check"><input type="checkbox" name="dailyApplicationChecks" value="yes" defaultChecked={member.dailyApplicationChecks} /> Check my application statuses daily</label>
+      <label className="feature-check"><input type="checkbox" name="jobAlerts" value="yes" defaultChecked={member.jobAlerts} /> Notify me about new roles matching my saved career topics</label>
+      <label className="feature-check"><input type="checkbox" name="emailUpdates" value="yes" defaultChecked={member.emailUpdates} /> Email me a daily digest for job alerts, new mentorship requests, weekly pending-request reminders, and observed application changes</label>
+      <p className="muted">Job alerts match skills to your private career topics. Email updates require a verified email address. A digest contains links to the app, not private status or request details. Delivery depends on the configured scheduler and email provider.</p>
+      <SubmitButton className="button outline small">Save preferences</SubmitButton>
+    </form></details>
     <div className="list-heading"><h2>Inbox</h2>{events.some((item) => !item.readAt) && <form action={markInboxRead}><SubmitButton className="button outline small">Mark all as read</SubmitButton></form>}</div>
     {events.length ? <div className="card feature-card"><ul className="feature-list inbox-list">{events.map((item) => <li key={item.id}>
       <div className="inbox-item-icon"><Bell size={16} aria-hidden="true" /></div>

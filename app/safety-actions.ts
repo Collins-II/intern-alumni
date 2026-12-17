@@ -51,35 +51,62 @@ export async function deleteAccount(form: FormData) {
   if (typeof password !== "string" || typeof confirmation !== "string" || confirmation !== "DELETE" || !await verifyPassword(password, member.password)) {
     back("safety", "Enter the correct password and type DELETE to confirm account deletion.");
   }
-  try {
-    await bridge(`/api/v1/students/${encodeURIComponent(bridgeStudentId(member._id))}`, { method: "DELETE" });
-  } catch (error) {
-    if (error instanceof BridgeError) back("safety", `${error.message} The account was not deleted because InternBridge could not confirm withdrawal.`);
-    throw error;
-  }
   const db = await store();
-  if (member.photo) {
-    try { await deleteImage(member.photo.publicId); } catch (error) { console.error("Account photo cleanup failed:", error); }
+  const claimed = await db.members.findOneAndUpdate({
+    _id: member._id, password: member.password, sessionVersion: member.sessionVersion ?? { $exists: false },
+    suspendedByReport: { $exists: false }, accountDeletionPending: { $ne: true },
+    $or: [{ accountOperations: { $exists: false } }, { accountOperations: { $size: 0 } }],
+  }, { $set: { accountDeletionPending: true } }, { returnDocument: "after" });
+  if (!claimed) back("safety", "An account operation or account deletion is in progress, or your account changed. Try again later; if this persists, contact the operator.");
+  try {
+    try {
+      await bridge(`/api/v1/students/${encodeURIComponent(bridgeStudentId(member._id))}`, { method: "DELETE" });
+    } catch (error) {
+      if (error instanceof BridgeError) back("safety", `${error.message} The account was not deleted because InternBridge could not confirm withdrawal.`);
+      throw error;
+    }
+    try {
+      if (claimed.photo) await deleteImage(claimed.photo.publicId);
+      for await (const post of db.posts.find({ authorId: member._id, image: { $exists: true } }, { projection: { image: 1 } })) {
+        if (post.image) await deleteImage(post.image.publicId);
+      }
+    } catch (error) {
+      console.error("Account image cleanup failed:", error instanceof Error ? error.message : "Unknown error");
+      back("safety", "InternBridge sharing was withdrawn, but your local account was not deleted because image cleanup failed. Some images may already be removed. Please retry deletion or contact the operator.");
+    }
+    for await (const post of db.posts.find({ authorId: member._id }, { projection: { _id: 1 } })) {
+      await db.comments.deleteMany({ postId: post._id });
+    }
+    await Promise.all([
+      db.posts.deleteMany({ authorId: member._id }),
+      db.comments.deleteMany({ authorId: member._id }),
+      db.connections.deleteMany({ $or: [{ from: member._id }, { to: member._id }] }),
+      db.careers.deleteMany({ memberId: member._id }),
+      db.documents.deleteMany({ memberId: member._id }),
+      db.applicationConsents.deleteMany({ memberId: member._id }),
+      db.sessions.deleteMany({ memberId: member._id }),
+      db.accountTokens.deleteMany({ memberId: member._id }),
+      db.savedOpportunities.deleteMany({ memberId: member._id }),
+      db.groupMemberships.deleteMany({ memberId: member._id }),
+      db.eventRsvps.deleteMany({ memberId: member._id }),
+      db.dailyJobs.deleteMany({ memberId: member._id }),
+      db.communityGroups.updateMany({ createdBy: member._id }, { $unset: { createdBy: "" } }),
+      db.communityEvents.updateMany({ createdBy: member._id }, { $unset: { createdBy: "" } }),
+      db.evidence.deleteMany({ memberId: member._id }),
+      db.projects.deleteMany({ hostId: member._id }),
+      db.projectParticipants.deleteMany({ memberId: member._id }),
+      db.mentoringProfiles.deleteMany({ memberId: member._id }),
+      db.mentorRequests.deleteMany({ $or: [{ requesterId: member._id }, { mentorId: member._id }] }),
+      db.trackedApplications.deleteMany({ memberId: member._id }),
+      db.notifications.deleteMany({ memberId: member._id }),
+      db.reports.deleteMany({ $or: [{ reporterId: member._id }, { targetMemberId: member._id }] }),
+      db.blocks.deleteMany({ $or: [{ by: member._id }, { target: member._id }] }),
+    ]);
+    const deleted = await db.members.deleteOne({ _id: member._id, accountDeletionPending: true });
+    if (!deleted.deletedCount) throw new Error("Could not finalize account deletion.");
+  } finally {
+    await db.members.updateOne({ _id: member._id }, { $unset: { accountDeletionPending: "" } });
   }
-  await Promise.all([
-    db.posts.deleteMany({ authorId: member._id }),
-    db.comments.deleteMany({ authorId: member._id }),
-    db.connections.deleteMany({ $or: [{ from: member._id }, { to: member._id }] }),
-    db.careers.deleteMany({ memberId: member._id }),
-    db.documents.deleteMany({ memberId: member._id }),
-    db.applicationConsents.deleteMany({ memberId: member._id }),
-    db.sessions.deleteMany({ memberId: member._id }),
-    db.evidence.deleteMany({ memberId: member._id }),
-    db.projects.deleteMany({ hostId: member._id }),
-    db.projectParticipants.deleteMany({ memberId: member._id }),
-    db.mentoringProfiles.deleteMany({ memberId: member._id }),
-    db.mentorRequests.deleteMany({ $or: [{ requesterId: member._id }, { mentorId: member._id }] }),
-    db.trackedApplications.deleteMany({ memberId: member._id }),
-    db.notifications.deleteMany({ memberId: member._id }),
-    db.reports.deleteMany({ $or: [{ reporterId: member._id }, { targetMemberId: member._id }] }),
-    db.blocks.deleteMany({ $or: [{ by: member._id }, { target: member._id }] }),
-  ]);
-  await db.members.deleteOne({ _id: member._id });
   await endSession();
   redirect("/?view=login&message=Account%20deleted%20and%20shared%20InternBridge%20data%20withdrawn.");
 }
@@ -148,14 +175,14 @@ export async function submitReport(form: FormData) {
         targetMemberId = project.hostId;
       }
     } else if (kind === "post") {
-      const post = await db.posts.findOne({ _id: object, hiddenByReport: { $exists: false } });
+      const post = await db.posts.findOne({ _id: object, hiddenByReport: { $exists: false }, deletingAt: { $exists: false } });
       if (post) {
         targetLabel = post.content.slice(0, 160) || "Community image post";
         targetMemberId = post.authorId;
       }
     } else {
       const comment = await db.comments.findOne({ _id: object, hiddenByReport: { $exists: false } });
-      const post = comment && await db.posts.findOne({ _id: comment.postId, hiddenByReport: { $exists: false } });
+      const post = comment && await db.posts.findOne({ _id: comment.postId, hiddenByReport: { $exists: false }, deletingAt: { $exists: false } });
       if (comment && post && await canInteract(db, member._id, post.authorId)) {
         targetLabel = comment.content.slice(0, 160);
         targetMemberId = comment.authorId;

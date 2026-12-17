@@ -52,8 +52,8 @@ export async function canInteract(db: Store, viewer: ObjectId, target: ObjectId)
   return Boolean(person && !block);
 }
 
-export async function notify(db: Store, memberId: ObjectId, title: string, detail: string, href: string) {
-  await db.notifications.insertOne({ _id: new ObjectId(), memberId, title, detail, href, createdAt: new Date() });
+export async function notify(db: Store, memberId: ObjectId, title: string, detail: string, href: string, kind?: "mentorship-request") {
+  await db.notifications.insertOne({ _id: new ObjectId(), memberId, title, detail, href, createdAt: new Date(), ...(kind ? { kind } : {}) });
 }
 
 function opportunitySignature(member: Member, id: number, expires: number, payload: string) {

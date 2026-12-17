@@ -36,3 +36,18 @@ export async function markInboxRead() {
   ]);
   back("notifications", "Inbox marked as read.");
 }
+
+export async function saveNotificationPreferences(form: FormData) {
+  const member = await requireMember();
+  const dailyApplicationChecks = form.get("dailyApplicationChecks") === "yes";
+  const emailUpdates = form.get("emailUpdates") === "yes";
+  const jobAlerts = form.get("jobAlerts") === "yes";
+  if (emailUpdates && !member.emailVerifiedAt) back("notifications", "Verify your email in Account safety before enabling email updates.");
+  const db = await store();
+  const result = await db.members.updateOne({ _id: member._id, emailUpdates: member.emailUpdates ?? { $exists: false }, jobAlerts: member.jobAlerts ?? { $exists: false }, ...(emailUpdates ? { emailVerifiedAt: { $exists: true } } : {}) }, {
+    $set: { dailyApplicationChecks, emailUpdates, jobAlerts, ...(emailUpdates && !member.emailUpdates ? { emailDigestCursor: new Date() } : {}), ...(jobAlerts && !member.jobAlerts ? { jobAlertCursor: new Date() } : {}) },
+    ...(!emailUpdates || !jobAlerts ? { $unset: { ...(!emailUpdates ? { emailDigestCursor: "" } : {}), ...(!jobAlerts ? { jobAlertCursor: "" } : {}) } } : {}),
+  });
+  if (!result.matchedCount) back("notifications", "Your account changed. Refresh and try again.");
+  back("notifications", "Notification preferences saved.");
+}
