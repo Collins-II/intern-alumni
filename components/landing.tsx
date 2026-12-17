@@ -75,7 +75,7 @@ export function LandingValues() {
 }
 
 export function LandingInvitation() {
-  return <section className="landing-shell landing-invitation"><div className="landing-invitation-image" role="img" aria-label="Colleagues collaborating around a laptop" /><div className="landing-invitation-copy"><p className="landing-kicker"><span /> BETTER TOGETHER</p><h2>Come on in.<br /><em>Your community awaits.</em></h2><p>Wherever your journey takes you, there&apos;s a place for you here.</p><Link href="/?view=signup" className="landing-button landing-button-dark">Join InternAlumni <ArrowRight size={16} /></Link></div></section>;
+  return <section className="landing-shell landing-invitation"><div className="landing-invitation-image" role="img" aria-label="A group of children smiling together" /><div className="landing-invitation-copy"><p className="landing-kicker"><span /> BETTER TOGETHER</p><h2>Come on in.<br /><em>Your community awaits.</em></h2><p>Wherever your journey takes you, there&apos;s a place for you here.</p><Link href="/?view=signup" className="landing-button landing-button-dark">Join InternAlumni <ArrowRight size={16} /></Link></div></section>;
 }
 
 export function LandingFooter() {
