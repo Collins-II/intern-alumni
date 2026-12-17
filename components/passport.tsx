@@ -20,7 +20,7 @@ function EvidenceForm({ item }: { item?: Evidence }) {
       <label>Evidence link <span>(optional, HTTPS)</span><input type="url" name="link" maxLength={1000} defaultValue={item?.link} placeholder="https://…" /></label>
       <label>Visibility<select name="visibility" defaultValue={item?.visibility || "private"}><option value="private">Only me</option><option value="community">Alumni community</option></select></label>
     </div>
-    <p className="muted">Use only evidence you have permission to share. Academic PDFs in your profile stay private.</p>
+    <p className="muted">Use only evidence you have permission to share.</p>
     <SubmitButton>{item ? "Save changes" : "Add self-declared evidence"}</SubmitButton>
   </form>;
 }

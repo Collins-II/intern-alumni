@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ObjectId } from "mongodb";
 import { ArrowRight, GraduationCap, MapPin } from "lucide-react";
-import { deleteCareer, deleteDocument, removePhoto, saveCareer, updateProfile, uploadDocument, uploadPhoto } from "@/app/actions";
+import { deleteCareer, removePhoto, saveCareer, updateProfile, uploadPhoto } from "@/app/actions";
 import { updateBlock } from "@/app/safety-actions";
 import { canInteract } from "@/lib/alumni-server";
 import { store, type CareerEntry, type Member } from "@/lib/db";
@@ -35,9 +35,8 @@ export function CareerTimeline({ entries, editable = false }: { entries: CareerE
 
 export async function Profile({ member }: { member: Member }) {
   const db = await store();
-  const [careers, documents, consents] = await Promise.all([
+  const [careers, consents] = await Promise.all([
     db.careers.find({ memberId: member._id }).sort({ start: -1 }).toArray(),
-    db.documents.find({ memberId: member._id }, { projection: { data: 0 } }).sort({ createdAt: -1 }).toArray(),
     db.applicationConsents.find({ memberId: member._id }).sort({ createdAt: -1 }).limit(50).toArray(),
   ]);
   return <>
@@ -53,9 +52,8 @@ export async function Profile({ member }: { member: Member }) {
     </div>
     <div className="profile-sections">
       <section className="card profile-section"><div className="form-heading"><div><h2>Your career journey</h2><p>Choose who can see each role or milestone.</p></div></div><CareerTimeline entries={careers} editable /><details className="add-career"><summary>+ Add a role or milestone</summary><CareerForm /></details></section>
-      <section className="card profile-section"><div className="form-heading"><div><h2>Academic documents</h2><p>Only you can access these PDFs. They are not shared with InternBridge.</p></div></div><div className="document-list">{documents.length ? documents.map((document) => <div className="document-row" key={document._id.toHexString()}><a href={`/api/documents/${document._id.toHexString()}`}>{document.name}</a><form action={deleteDocument}><input type="hidden" name="documentId" value={document._id.toHexString()} /><button className="button text-button">Delete</button></form></div>) : <p className="muted">No documents uploaded yet.</p>}</div><form action={uploadDocument} className="document-form"><label>Upload a PDF <span>(up to 5 MB)</span><input type="file" name="document" accept="application/pdf,.pdf" required /></label><button className="button outline">Upload document</button></form></section>
-      <section className="card profile-section"><div className="form-heading"><div><h2>Application sharing</h2><p>For each application, you consent to share your name, email, university, graduation year and bio with InternBridge and eligible approved companies. Your cover note goes to the hiring company.</p></div></div><p className="privacy-note">Saving an updated profile also synchronizes the fields above to InternBridge. You can withdraw all InternBridge sharing from Account safety. The latest 50 attempts are shown below.</p><div className="document-list">{consents.length ? consents.map((entry) => <div className="document-row" key={entry._id.toHexString()}><span>Opportunity #{entry.opportunityId} · {entry.createdAt.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}{entry.applicationId ? ` · Receipt #${entry.applicationId}` : ""}</span><span className="status-pill">{entry.status === "confirmed" ? "Confirmed" : "Check application status"}</span></div>) : <p className="muted">No recorded application consent attempts yet.</p>}</div></section>
-      <section className="card profile-section"><div className="form-heading"><div><h2>Your data</h2><p>Download your profile and account activity as JSON. Uploaded files are not included; download your academic documents individually above.</p></div></div><a className="text-link" href="/api/export">Download account data <ArrowRight size={15} /></a></section>
+      <section className="card profile-section"><div className="form-heading"><div><h2>Application sharing</h2><p>For each application, you consent to share your name, email, university, graduation year and bio with InternBridge and eligible approved companies. Your cover note goes to the hiring company.</p></div></div><p className="privacy-note">After email verification, saving an updated profile also synchronizes the fields above to InternBridge. You can withdraw all InternBridge sharing from Account safety. The latest 50 attempts are shown below.</p><div className="document-list">{consents.length ? consents.map((entry) => <div className="document-row" key={entry._id.toHexString()}><span>Opportunity #{entry.opportunityId} · {entry.createdAt.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" })}{entry.applicationId ? ` · Receipt #${entry.applicationId}` : ""}</span><span className="status-pill">{entry.status === "confirmed" ? "Confirmed" : "Check application status"}</span></div>) : <p className="muted">No recorded application consent attempts yet.</p>}</div></section>
+      <section className="card profile-section"><div className="form-heading"><div><h2>Your data</h2><p>Download your profile and account activity as JSON. Uploaded images are not included.</p></div></div><a className="text-link" href="/api/export">Download account data <ArrowRight size={15} /></a></section>
     </div>
   </>;
 }

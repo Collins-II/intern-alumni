@@ -60,6 +60,14 @@ export async function requireMember() {
   return member;
 }
 
+export async function requireVerifiedMember() {
+  const member = await requireMember();
+  if (!member.emailVerifiedAt) {
+    redirect(`/?view=safety&message=${encodeURIComponent("Verify your email before using this feature.")}`);
+  }
+  return member;
+}
+
 export async function endSession() {
   const jar = await cookies();
   const token = jar.get(cookieName)?.value;

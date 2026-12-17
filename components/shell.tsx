@@ -47,7 +47,12 @@ export async function Shell({ member, view, children }: { member: Member; view: 
       <header className="topbar"><div className="mobile-brand"><Brand /></div><div className="topbar-title"><span className="topbar-greeting">THE ALUMNI COMMUNITY</span><strong>{links.find((n) => n.view === view)?.label || (view === "subscription" ? "Subscription" : "Alumni profile")}</strong></div><div className="topbar-right"><span className="ecosystem"><span /> PART OF INTERNBRIDGE</span>
         <Link href="/?view=notifications" className="icon-button inbox-button" aria-label={unread ? "Notifications – unread updates" : "Notifications"} title="Notifications"><Bell size={19} aria-hidden="true" />{unread && <span aria-hidden="true" />}</Link>
         <Link href="/?view=profile" className="top-profile" aria-label="My profile"><Avatar name={member.name} photo={avatarUrl(member)} /><span>{member.name.split(" ")[0]}</span></Link><form action={logout}><button className="icon-button" title="Sign out" aria-label="Sign out"><LogOut size={18} /></button></form></div></header>
-      <main className="content">{children}</main>
+      <main className="content">
+        {!member.emailVerifiedAt && <div className="notice" role="status">
+          Verify your email before posting, connecting, requesting mentorship, applying, or sharing profile data with employers. <Link href="/?view=safety">Verify email in Account safety</Link>.
+        </div>}
+        {children}
+      </main>
       <footer className="app-footer"><span>© InternAlumni</span><span>Made for the journey ahead <span>✦</span></span></footer>
     </div>
     <nav className="mobile-nav" aria-label="Mobile navigation">{links.filter((item) => item.mobile).map(({ view: item, label, icon: Icon, mobile }) => <Link key={item} href={`/?view=${item}`} aria-current={view === item ? "page" : undefined} className={view === item ? "active" : ""} aria-label={label}><Icon size={20} aria-hidden="true" /><span>{mobile}</span></Link>)}

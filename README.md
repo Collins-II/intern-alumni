@@ -42,8 +42,11 @@ reusable, while the app views, shell, and member UI are grouped by feature.
    exact public origin, for example `https://intern-alumni.vercel.app`).
    Configure these as server-side environment variables in the hosting project.
    In development, `APP_ORIGIN` may use HTTP only for localhost or 127.0.0.1.
-   Never commit the API key. Existing members are not locked out while email
-   is unverified. Members request a verification email in Account safety.
+   Never commit the API key. Members request a verification email in Account
+   safety. Verification is required for posting, connections, mentorship,
+   projects, group participation, community career/evidence sharing, and
+   employer sharing. Members may still sign in, edit their community-visible
+   profile, manage private data and make safety or deletion requests.
 
 For MongoDB SRV lookups, `MONGODB_DNS_SERVERS` defaults to
 `1.1.1.1,8.8.8.8`, matching InternBridge. Set it to an empty string to use
@@ -70,7 +73,11 @@ Moderators can check the authenticated InternBridge listing endpoint from the
 moderation desk; this is an on-demand check, not continuous monitoring.
 If InternBridge returns HTTP 500 and its logs say `MONGODB_URI is required`,
 configure its own production MongoDB URI in the InternBridge hosting project
-and redeploy it. Its static health endpoint does not test the database.
+and redeploy it. Its health endpoint tests database readiness.
+InternAlumni also exposes `GET /api/health`: it pings MongoDB, returns 503
+when the check fails, and does not cache the response. Configure an external
+HTTPS monitor and alert routing for this endpoint after deployment; the route
+does not check email delivery, cron, queues, or the InternBridge API.
 Applications use a new InternAlumni-specific student
 ID; existing campus student records are not imported or linked. Each
 application requires explicit consent: the member's name, email, university,
@@ -80,9 +87,10 @@ with the application. New attempts are recorded in the member's profile with
 their opportunity, date and confirmation status. A pending or unconfirmed
 attempt does not prove delivery; check application status before retrying.
 Existing applications predating this log will not appear in it.
-Saving an alumni profile also sends the member's name, email, university,
+Saving a verified alumni profile also sends the member's name, email, university,
 graduation year and bio to InternBridge; the save fails if InternBridge does
-not confirm sharing. A new application also sends the current profile.
+not confirm sharing. An unverified member's changes are saved locally only.
+A new application also sends the current profile and requires verified email.
 InternBridge owns application status and duplicate checks.
 
 The feed shows an introductory checklist until a member has added a headline
@@ -193,7 +201,7 @@ an opportunity report to InternBridge with only the public opportunity ID,
 a random report reference, and a reason category. Identity, submitted text,
 and internal notes are not forwarded.
 
-## Profiles, career entries, and documents
+## Profiles and career entries
 
 Members can upload or remove a profile photo and attach an image with an
 accessible description to a post. Images must be JPEG, PNG or WebP, up to 5 MB.
@@ -209,21 +217,22 @@ private by default or can be made visible to signed-in alumni on the member's
 directory profile. Changing visibility does not publish an automatic feed post
 or share the entry with InternBridge.
 
-Academic documents are PDF-only, up to 5 MB, and stored in the configured
-MongoDB database, not Cloudinary. Only the owner can download or delete them
-through InternAlumni, and documents are not submitted with InternBridge
-applications. Downloads are attachments rather than inline previews. Protect
-the database and backups, and configure encryption, access controls, retention,
-and scanning appropriate for sensitive documents before production use.
-Removing a document from the app does not erase database backups.
+Academic document uploads and downloads have been removed. Existing documents
+remain in MongoDB until an operator purges them. Deploy this removal to every
+instance first, confirm the intended database and take any required approved
+backup, then run `node scripts/purge-academic-documents.mjs` with `MONGODB_URI`
+and an explicit `MONGODB_DB` set to preview the count. To permanently delete
+those records, rerun with `--apply --confirm-delete-alumni-documents`.
+This does not delete database backups; apply the approved retention and
+deletion policy to backups separately and repeat the purge after restoration.
 
-Members can export profile details, text activity, connections, document
-metadata, application records, passport evidence, project activity, matching
+Members can export profile details, text activity, connections,
+application records, passport evidence, project activity, matching
 preferences, submitted reports and block records as JSON from their profile.
 The export does not contain uploaded files or private moderation notes.
 
 The server action request limit is 6 MB including multipart overhead; hosting
-providers or reverse proxies may impose lower limits. Image/document format
+providers or reverse proxies may impose lower limits. Image format
 checks do not provide malware scanning.
 
 ## Deployment limitations

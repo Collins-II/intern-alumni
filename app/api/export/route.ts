@@ -7,12 +7,11 @@ export async function GET() {
   if (!member) return new Response("Sign in to export your data.", { status: 401, headers: { "Cache-Control": "no-store" } });
 
   const db = await store();
-  const [careers, posts, comments, connections, documents, consents, evidence, projects, participation, preferences, applications, reports, blocks, savedOpportunities, groups, events] = await Promise.all([
+  const [careers, posts, comments, connections, consents, evidence, projects, participation, preferences, applications, reports, blocks, savedOpportunities, groups, events] = await Promise.all([
     db.careers.find({ memberId: member._id }).sort({ start: -1 }).toArray(),
     db.posts.find({ authorId: member._id }).sort({ createdAt: -1 }).toArray(),
     db.comments.find({ authorId: member._id }).sort({ createdAt: -1 }).toArray(),
     db.connections.find({ $or: [{ from: member._id }, { to: member._id }] }).sort({ createdAt: -1 }).toArray(),
-    db.documents.find({ memberId: member._id }, { projection: { data: 0 } }).sort({ createdAt: -1 }).toArray(),
     db.applicationConsents.find({ memberId: member._id }).sort({ createdAt: -1 }).toArray(),
     db.evidence.find({ memberId: member._id }).sort({ createdAt: -1 }).toArray(),
     db.projects.find({ hostId: member._id }).sort({ createdAt: -1 }).toArray(),
@@ -27,7 +26,7 @@ export async function GET() {
   ]);
   return Response.json({
     exportedAt: new Date().toISOString(),
-    note: "Uploaded files are not included. Academic documents can be downloaded individually from your profile.",
+    note: "Uploaded images are not included.",
     profile: {
       name: member.name, email: member.email, headline: member.headline, university: member.university,
       graduationYear: member.graduationYear, location: member.location, bio: member.bio, createdAt: member.createdAt,
@@ -45,7 +44,6 @@ export async function GET() {
     posts: posts.map(({ content, image, imageAlt, createdAt }) => ({ content, hasImage: !!image, imageAlt, createdAt })),
     comments: comments.map(({ postId, content, createdAt }) => ({ postId: postId.toHexString(), content, createdAt })),
     connections: connections.map(({ from, to, status, note, createdAt }) => ({ memberId: (from.equals(member._id) ? to : from).toHexString(), direction: from.equals(member._id) ? "sent" : "received", status, note, createdAt })),
-    documents: documents.map(({ name, createdAt }) => ({ name, createdAt })),
     applicationConsents: consents.map(({ opportunityId, createdAt, status, applicationId }) => ({ opportunityId, createdAt, status, applicationId })),
     passportEvidence: evidence.map(({ title, category, description, link, visibility, createdAt, attestation }) => ({
       title, category, description, link, visibility, createdAt, level: evidenceLevel(attestation),

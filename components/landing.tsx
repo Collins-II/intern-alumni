@@ -7,7 +7,7 @@ const features = [
   { number: "01", title: "Find your people", description: "Reconnect with familiar faces and meet alumni making their way across industries." },
   { number: "02", title: "Share your story", description: "Start conversations, celebrate milestones, and stay part of the community." },
   { number: "03", title: "Explore opportunities", description: "Discover opportunities shared by companies on InternBridge." },
-  { number: "04", title: "Track your journey", description: "Build your career timeline and keep academic documents in one place." },
+  { number: "04", title: "Track your journey", description: "Build your career timeline and share your achievements." },
 ];
 
 export function LandingHeader() {
@@ -65,7 +65,7 @@ export function LandingDiscover() {
     <div className="landing-card-grid">
       <LandingFeatureCard label="THE COMMUNITY" icon={<Users size={28} />} title="Your people, in one place." description="Explore the alumni directory, make connections, and share updates with your community." href="/?view=signup" linkLabel="Find your community" />
       <LandingFeatureCard label="YOUR NEXT MOVE" icon={<BriefcaseBusiness size={28} />} title="Opportunities to grow." description="Explore roles shared through InternBridge and keep track of the career experiences that shape your journey." href="/?view=signup" linkLabel="Explore opportunities" highlighted />
-      <LandingFeatureCard label="YOUR STORY" icon={<GraduationCap size={28} />} title="Every chapter matters." description="Make your profile your own, manage your career timeline, and keep academic PDFs private." href="/?view=signup" linkLabel="Create your profile" />
+      <LandingFeatureCard label="YOUR STORY" icon={<GraduationCap size={28} />} title="Every chapter matters." description="Make your profile your own and manage your career timeline." href="/?view=signup" linkLabel="Create your profile" />
     </div>
   </section>;
 }

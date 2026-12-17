@@ -1,15 +1,15 @@
 "use server";
 
-import { Binary, ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { attemptKey, createSession, endSession, hashPassword, requireMember, verifyPassword } from "@/lib/auth";
+import { attemptKey, createSession, endSession, hashPassword, requireMember, requireVerifiedMember, verifyPassword } from "@/lib/auth";
 import { opportunityId as parseOpportunityId } from "@/lib/alumni-policy";
 import { canInteract, notify } from "@/lib/alumni-server";
 import { bridgeStudentId } from "@/lib/application-tracking";
 import { bridge, BridgeError } from "@/lib/bridge";
 import { store, type CareerEntry } from "@/lib/db";
-import { imageType, isPdf, MAX_UPLOAD_SIZE, validMonth } from "@/lib/file-validation";
+import { imageType, MAX_UPLOAD_SIZE, validMonth } from "@/lib/file-validation";
 import { deleteImage, uploadImage } from "@/lib/media";
 import { AccountOperationBlocked, withAccountOperation } from "@/lib/account-operations";
 
@@ -120,20 +120,22 @@ export async function updateProfile(form: FormData) {
   };
   try {
     await withAccountOperation(member._id, async () => {
-      try {
-        await bridge(`/api/v1/students/${encodeURIComponent(bridgeStudentId(member._id))}`, {
-          method: "PUT",
-          body: JSON.stringify({
-            consent: true, consentUpdatedAt: new Date().toISOString(),
-            name, email: member.email,
-            university: profile.university || null,
-            graduationYear: profile.graduationYear ? Number(profile.graduationYear) : null,
-            bio: profile.bio || null,
-          }),
-        });
-      } catch (error) {
-        if (error instanceof BridgeError) message("profile", `${error.message} Profile changes were not saved because InternBridge did not confirm sharing.`);
-        throw error;
+      if (member.emailVerifiedAt) {
+        try {
+          await bridge(`/api/v1/students/${encodeURIComponent(bridgeStudentId(member._id))}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              consent: true, consentUpdatedAt: new Date().toISOString(),
+              name, email: member.email,
+              university: profile.university || null,
+              graduationYear: profile.graduationYear ? Number(profile.graduationYear) : null,
+              bio: profile.bio || null,
+            }),
+          });
+        } catch (error) {
+          if (error instanceof BridgeError) message("profile", `${error.message} Profile changes were not saved because InternBridge did not confirm sharing.`);
+          throw error;
+        }
       }
       const db = await store();
       await db.members.updateOne({ _id: member._id }, { $set: {
@@ -149,11 +151,11 @@ export async function updateProfile(form: FormData) {
     throw error;
   }
   revalidatePath("/");
-  message("profile", "Profile updated and shared with InternBridge with your consent.");
+  message("profile", member.emailVerifiedAt ? "Profile updated and shared with InternBridge with your consent." : "Profile updated locally. Verify your email before sharing it with employers.");
 }
 
 export async function createPost(form: FormData) {
-  const member = await requireMember();
+  const member = await requireVerifiedMember();
   const content = text(form, "content", 3000);
   const file = form.get("image");
   const hasImage = file instanceof File && file.size > 0;
@@ -214,26 +216,6 @@ export async function removePhoto() {
   message("profile", "Profile photo removed.");
 }
 
-export async function uploadDocument(form: FormData) {
-  const member = await requireMember();
-  const data = await fileBytes(form, "document", "profile", true);
-  if (!data || !isPdf(data.bytes)) message("profile", "Choose a valid PDF document.");
-  const name = data.file.name.replace(/[\\/\x00-\x1f\x7f]/g, "_").slice(0, 160) || "Academic document.pdf";
-  await (await store()).documents.insertOne({ _id: new ObjectId(), memberId: member._id, name, data: new Binary(data.bytes), createdAt: new Date() });
-  revalidatePath("/");
-  message("profile", "Academic document uploaded privately.");
-}
-
-export async function deleteDocument(form: FormData) {
-  const member = await requireMember();
-  const documentId = id(text(form, "documentId", 24));
-  if (!documentId) message("profile", "Invalid document.");
-  const result = await (await store()).documents.deleteOne({ _id: documentId, memberId: member._id });
-  if (!result.deletedCount) message("profile", "Document not found.");
-  revalidatePath("/");
-  message("profile", "Document deleted.");
-}
-
 export async function saveCareer(form: FormData) {
   const member = await requireMember();
   const careerIdValue = text(form, "careerId", 24);
@@ -246,6 +228,7 @@ export async function saveCareer(form: FormData) {
   if ((careerIdValue && !careerId) || !title || !organization || !validMonth(start) || (end && (!validMonth(end) || end < start)) || (visibility !== "private" && visibility !== "community")) {
     message("profile", "Enter a role, organization, valid dates, and visibility. End date must not precede start date.");
   }
+  if (visibility === "community" && !member.emailVerifiedAt) message("safety", "Verify your email before sharing career entries with the community.");
   const values: Pick<CareerEntry, "title" | "organization" | "start" | "end" | "description" | "visibility"> = {
     title, organization, start, end, description: text(form, "description", 1000), visibility,
   };
@@ -271,7 +254,7 @@ export async function deleteCareer(form: FormData) {
 }
 
 export async function comment(form: FormData) {
-  const member = await requireMember();
+  const member = await requireVerifiedMember();
   const postId = id(text(form, "postId", 24));
   const content = text(form, "content", 1000);
   if (!postId || !content) message("feed", "Enter a comment.");
@@ -289,7 +272,7 @@ export async function comment(form: FormData) {
 }
 
 export async function editPost(form: FormData) {
-  const member = await requireMember();
+  const member = await requireVerifiedMember();
   const postId = id(text(form, "postId", 24));
   if (!postId) message("feed", "Invalid post.");
   const db = await store();
@@ -326,7 +309,7 @@ export async function deletePost(form: FormData) {
 }
 
 export async function connect(form: FormData) {
-  const member = await requireMember();
+  const member = await requireVerifiedMember();
   const otherId = id(text(form, "memberId", 24));
   const note = text(form, "note", 500);
   if (!otherId || otherId.equals(member._id)) message("directory", "Invalid member.");
@@ -349,6 +332,7 @@ export async function respondConnection(form: FormData) {
   const connectionId = id(text(form, "connectionId", 24));
   const response = text(form, "response", 10);
   if (!connectionId || !["accept", "decline"].includes(response)) message("network", "Invalid request.");
+  if (response === "accept" && !member.emailVerifiedAt) message("safety", "Verify your email before accepting a connection.");
   const db = await store();
   const filter = { _id: connectionId, to: member._id, status: "pending" as const };
   const existing = await db.connections.findOne(filter);
@@ -363,7 +347,7 @@ export async function respondConnection(form: FormData) {
 }
 
 export async function apply(form: FormData) {
-  const member = await requireMember();
+  const member = await requireVerifiedMember();
   const opportunityId = parseOpportunityId(text(form, "opportunityId", 20));
   if (!opportunityId) message("opportunities", "Invalid opportunity.");
   if (form.get("consent") !== "yes") message("opportunities", "Please consent to sharing your profile before applying.");
